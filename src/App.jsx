@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
-import { Heart, Camera, Image as ImageIcon, Loader2, Plus, Sparkles, Trash2, Clock, Calendar, Gift, ArrowLeftRight, Mail, MailOpen, X, CheckCircle2, Circle, CalendarPlus } from 'lucide-react';
+import { Heart, Camera, Image as ImageIcon, Loader2, Plus, Sparkles, Trash2, Clock, Calendar, Gift, ArrowLeftRight, Mail, MailOpen, X, CheckCircle2, Circle, CalendarPlus, ArrowLeft, Users, DollarSign, Crown, Flower2, AlertTriangle } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, orderBy, deleteDoc, doc, setDoc, updateDoc, increment } from 'firebase/firestore';
 import { db } from './firebase';
 
@@ -16,6 +16,9 @@ const FadeInSection = ({ children, delay = 0 }) => (
 );
 
 const App = () => {
+  // --- NAVEGACIÓN ENTRE PANTALLAS ---
+  const [vistaActual, setVistaActual] = useState('inicio');
+
   const [timeTogether, setTimeTogether] = useState({ years: 0, months: 0, days: 0 });
   const [noPosition, setNoPosition] = useState({ x: 0, y: 0 });
   
@@ -46,6 +49,17 @@ const App = () => {
   const [contadorAmor, setContadorAmor] = useState(0);
   const [subiendo, setSubiendo] = useState(false);
   const fileInputRef = useRef(null);
+
+  // --- ESTADOS: ORGANIZADOR DE BODA ---
+  const [mesasBoda, setMesasBoda] = useState([]);
+  const [mesaSeleccionadaId, setMesaSeleccionadaId] = useState(null);
+  const [nuevoInvitado, setNuevoInvitado] = useState('');
+  const [confirmacionBoda, setConfirmacionBoda] = useState(null);
+  
+  const [ideasBoda, setIdeasBoda] = useState([]);
+  const [nuevaIdeaCategoria, setNuevaIdeaCategoria] = useState('Flores y Decoración');
+  const [nuevaIdeaTexto, setNuevaIdeaTexto] = useState('');
+  const [nuevaIdeaCosto, setNuevaIdeaCosto] = useState('');
 
   useEffect(() => {
     const startDate = new Date('2023-01-07T00:00:00');
@@ -100,7 +114,18 @@ const App = () => {
       if (docSnap.exists()) { setContadorAmor(docSnap.data().count || 0); }
     });
 
-    return () => { unsubAlbum(); unsubHistorial(); unsubRuleta(); unsubWishLeo(); unsubWishMaria(); unsubCartas(); unsubContador(); };
+    const unsubMesas = onSnapshot(query(collection(db, 'boda_mesas'), orderBy('numero', 'asc')), (snapshot) => {
+      setMesasBoda(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubIdeasBoda = onSnapshot(query(collection(db, 'boda_ideas'), orderBy('fecha', 'desc')), (snapshot) => {
+      setIdeasBoda(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
+
+    return () => { 
+      unsubAlbum(); unsubHistorial(); unsubRuleta(); unsubWishLeo(); 
+      unsubWishMaria(); unsubCartas(); unsubContador(); unsubMesas(); unsubIdeasBoda(); 
+    };
   }, []);
 
   const moveNoButton = () => setNoPosition({ x: (Math.random() * 150) - 75, y: (Math.random() * 150) - 75 });
@@ -244,6 +269,86 @@ const App = () => {
     } catch (error) { console.error(error); } finally { setSubiendo(false); if(fileInputRef.current) fileInputRef.current.value = ''; }
   };
 
+  // --- LÓGICA DE ORGANIZADOR DE BODA ---
+  const agregarMesaBoda = async () => {
+    const siguienteNumero = mesasBoda.length > 0 ? Math.max(...mesasBoda.map(m => m.numero)) + 1 : 1;
+    try {
+      await addDoc(collection(db, 'boda_mesas'), {
+        numero: siguienteNumero,
+        invitados: []
+      });
+    } catch (error) { console.error("Error al añadir mesa:", error); }
+  };
+
+  const solicitarEliminarMesa = (mesa) => {
+    setConfirmacionBoda({
+      tipo: 'mesa',
+      id: mesa.id,
+      numero: mesa.numero,
+      cantidadInvitados: mesa.invitados?.length || 0
+    });
+  };
+
+  const solicitarEliminarInvitado = (indexInvitado, nombreInvitado, numeroMesa) => {
+    setConfirmacionBoda({
+      tipo: 'invitado',
+      index: indexInvitado,
+      nombre: nombreInvitado,
+      numeroMesa
+    });
+  };
+
+  const confirmarEliminacionBoda = async () => {
+    if (!confirmacionBoda) return;
+
+    if (confirmacionBoda.tipo === 'mesa') {
+      try {
+        await deleteDoc(doc(db, 'boda_mesas', confirmacionBoda.id));
+        if (mesaSeleccionadaId === confirmacionBoda.id) setMesaSeleccionadaId(null);
+      } catch (error) { console.error("Error al eliminar mesa:", error); }
+    } else if (confirmacionBoda.tipo === 'invitado') {
+      const mesa = mesasBoda.find(m => m.id === mesaSeleccionadaId);
+      if (mesa) {
+        try {
+          const nuevosInvitados = mesa.invitados.filter((_, idx) => idx !== confirmacionBoda.index);
+          await updateDoc(doc(db, 'boda_mesas', mesa.id), { invitados: nuevosInvitados });
+        } catch (error) { console.error("Error al quitar invitado:", error); }
+      }
+    }
+
+    setConfirmacionBoda(null);
+  };
+
+  const agregarInvitadoAMesa = async () => {
+    const mesa = mesasBoda.find(m => m.id === mesaSeleccionadaId);
+    if (!mesa || !nuevoInvitado.trim()) return;
+    if ((mesa.invitados?.length || 0) >= 10) return;
+
+    try {
+      const nuevosInvitados = [...(mesa.invitados || []), nuevoInvitado.trim()];
+      await updateDoc(doc(db, 'boda_mesas', mesa.id), { invitados: nuevosInvitados });
+      setNuevoInvitado('');
+    } catch (error) { console.error("Error al agregar invitado:", error); }
+  };
+
+  const agregarIdeaBoda = async () => {
+    if (!nuevaIdeaTexto.trim()) return;
+    try {
+      await addDoc(collection(db, 'boda_ideas'), {
+        categoria: nuevaIdeaCategoria,
+        descripcion: nuevaIdeaTexto.trim(),
+        costo: parseFloat(nuevaIdeaCosto) || 0,
+        fecha: new Date().toISOString()
+      });
+      setNuevaIdeaTexto('');
+      setNuevaIdeaCosto('');
+    } catch (error) { console.error("Error al agregar idea de boda:", error); }
+  };
+
+  const eliminarIdeaBoda = async (id) => {
+    try { await deleteDoc(doc(db, 'boda_ideas', id)); } catch (error) { console.error(error); }
+  };
+
   // Formatear fecha YYYY-MM-DD sin desfase de zona horaria
   const formatearFechaCita = (fechaStr) => {
     if (!fechaStr) return 'Fecha por definir';
@@ -251,6 +356,325 @@ const App = () => {
     return `${day}/${month}/${year}`;
   };
 
+  const mesaActiva = mesasBoda.find(m => m.id === mesaSeleccionadaId);
+  const totalInvitadosBoda = mesasBoda.reduce((acc, m) => acc + (m.invitados?.length || 0), 0);
+  const presupuestoTotalBoda = ideasBoda.reduce((acc, item) => acc + (Number(item.costo) || 0), 0);
+
+  // =========================================================================
+  // PANTALLA DE ORGANIZACIÓN DE BODA
+  // =========================================================================
+  if (vistaActual === 'boda') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#FAF7F2] via-[#F3ECE1] to-[#EAE0D0] flex flex-col items-center py-8 px-4 sm:px-6 font-sans text-stone-800 overflow-x-hidden relative">
+        
+        {/* MODAL DE CONFIRMACIÓN ANTES DE ELIMINAR MESA O INVITADO */}
+        <AnimatePresence>
+          {confirmacionBoda && (
+            <motion.div 
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+              onClick={() => setConfirmacionBoda(null)}
+            >
+              <motion.div 
+                initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }}
+                className="bg-white w-full max-w-xs rounded-3xl shadow-2xl p-6 text-center border-2 border-[#D4AF37]/60"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3 border border-rose-200">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <h4 className="font-serif text-xl font-bold text-[#5C1D24] mb-2">
+                  {confirmacionBoda.tipo === 'mesa'
+                    ? `¿Eliminar Mesa ${confirmacionBoda.numero}?`
+                    : '¿Quitar invitado?'}
+                </h4>
+                <p className="text-xs text-stone-600 leading-relaxed mb-6">
+                  {confirmacionBoda.tipo === 'mesa'
+                    ? confirmacionBoda.cantidadInvitados > 0
+                      ? `Esta mesa tiene ${confirmacionBoda.cantidadInvitados} ${confirmacionBoda.cantidadInvitados === 1 ? 'invitado asignado' : 'invitados asignados'}. Si la eliminas, se perderá su registro.`
+                      : 'Se quitará esta mesa del mapa de asientos.'
+                    : `¿Seguro que deseas quitar a "${confirmacionBoda.nombre}" de la Mesa ${confirmacionBoda.numero}?`}
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    onClick={() => setConfirmacionBoda(null)}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold text-stone-600 bg-stone-100 hover:bg-stone-200 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={confirmarEliminacionBoda}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 shadow transition-colors"
+                  >
+                    Sí, eliminar
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* MODAL PARA AÑADIR LOS 10 INVITADOS POR MESA */}
+        <AnimatePresence>
+          {mesaActiva && (
+            <motion.div 
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+              onClick={() => { setMesaSeleccionadaId(null); setConfirmacionBoda(null); }}
+            >
+              <motion.div 
+                initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 30 }}
+                className="bg-white w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl shadow-2xl p-6 relative border border-[#D4AF37]/50"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between border-b border-stone-200 pb-3 mb-4">
+                  <div>
+                    <h3 className="font-serif text-2xl font-bold text-[#5C1D24]">Mesa {mesaActiva.numero}</h3>
+                    <p className="text-xs text-[#8B3A3A] font-medium">
+                      Invitados: {mesaActiva.invitados?.length || 0} / 10 lugares
+                    </p>
+                  </div>
+                  <button onClick={() => { setMesaSeleccionadaId(null); setConfirmacionBoda(null); }} className="text-stone-400 hover:text-[#5C1D24] bg-stone-100 rounded-full p-1.5">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {(mesaActiva.invitados?.length || 0) < 10 ? (
+                  <div className="flex bg-stone-50 rounded-full p-1 border border-stone-200 shadow-inner mb-4">
+                    <input 
+                      type="text" 
+                      value={nuevoInvitado} 
+                      onChange={(e) => setNuevoInvitado(e.target.value)} 
+                      onKeyPress={(e) => e.key === 'Enter' && agregarInvitadoAMesa()} 
+                      placeholder="Nombre del invitado..." 
+                      className="flex-1 bg-transparent px-4 py-2 outline-none text-sm text-stone-700" 
+                    />
+                    <button onClick={agregarInvitadoAMesa} className="bg-[#8B3A3A] hover:bg-[#5C1D24] text-white p-2 rounded-full transition-colors">
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-amber-50 text-amber-800 text-xs font-bold text-center py-2 px-3 rounded-xl mb-4 border border-amber-200">
+                    ¡Mesa completa (10/10 invitados)!
+                  </div>
+                )}
+
+                <div className="space-y-2 mb-6">
+                  {Array.from({ length: 10 }).map((_, idx) => {
+                    const invitado = mesaActiva.invitados?.[idx];
+                    return (
+                      <div key={idx} className={`flex items-center justify-between px-3 py-2 rounded-xl border text-sm ${invitado ? 'bg-[#FAF7F2] border-[#D4AF37]/40' : 'bg-stone-50/50 border-dashed border-stone-200'}`}>
+                        <div className="flex items-center gap-2.5 truncate">
+                          <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${invitado ? 'bg-[#5C1D24] text-white' : 'bg-stone-200 text-stone-500'}`}>
+                            {idx + 1}
+                          </span>
+                          <span className={`truncate ${invitado ? 'font-semibold text-stone-800' : 'text-stone-400 italic text-xs'}`}>
+                            {invitado || 'Lugar disponible'}
+                          </span>
+                        </div>
+                        {invitado && (
+                          <button 
+                            onClick={() => solicitarEliminarInvitado(idx, invitado, mesaActiva.numero)} 
+                            className="text-stone-400 hover:text-rose-600 p-1"
+                            title="Quitar invitado"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button 
+                  onClick={() => solicitarEliminarMesa(mesaActiva)}
+                  className="w-full py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Eliminar Mesa {mesaActiva.numero}
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="w-full max-w-md space-y-8">
+          <div className="flex items-center justify-between">
+            <button 
+              onClick={() => setVistaActual('inicio')} 
+              className="bg-white/90 hover:bg-white text-[#5C1D24] px-4 py-2 rounded-full shadow-sm border border-[#D4AF37]/40 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95"
+            >
+              <ArrowLeft className="w-4 h-4" /> Regresar
+            </button>
+            <span className="text-xs font-bold text-[#8B3A3A] bg-white/70 px-3 py-1.5 rounded-full border border-[#8B3A3A]/20">
+              💍 Planes de Boda
+            </span>
+          </div>
+
+          <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-xl p-6 text-center border border-[#D4AF37]/40 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-[#5C1D24] via-[#D4AF37] to-[#8B3A3A]"></div>
+            <Crown className="w-8 h-8 text-[#D4AF37] mx-auto mb-2" />
+            <h1 className="text-3xl font-extrabold text-[#5C1D24] font-serif">Leo & Maria</h1>
+            <p className="text-xs uppercase tracking-[0.2em] text-[#8B3A3A] font-bold mt-1">Organizador de Nuestra Boda</p>
+            
+            <div className="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-stone-100">
+              <div className="bg-[#FAF7F2] p-3 rounded-2xl border border-stone-200/80">
+                <p className="text-[11px] text-stone-500 font-medium">Invitados asignados</p>
+                <p className="text-xl font-black text-[#5C1D24] font-serif mt-0.5">{totalInvitadosBoda} <span className="text-xs font-normal text-stone-400">personas</span></p>
+              </div>
+              <div className="bg-[#FAF7F2] p-3 rounded-2xl border border-stone-200/80">
+                <p className="text-[11px] text-stone-500 font-medium">Presupuesto estimado</p>
+                <p className="text-xl font-black text-[#8B3A3A] font-serif mt-0.5">${presupuestoTotalBoda.toLocaleString('es-MX')}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* CROQUIS DE DISTRIBUCIÓN DE MESAS */}
+          <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-xl p-6 border border-[#8B3A3A]/20">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-2xl font-extrabold text-[#5C1D24] font-serif">Mapa de Asientos</h2>
+              <button 
+                onClick={agregarMesaBoda}
+                className="bg-gradient-to-r from-[#8B3A3A] to-[#5C1D24] text-white px-3.5 py-2 rounded-full text-xs font-bold shadow hover:shadow-md active:scale-95 transition-all flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" /> Añadir Mesa
+              </button>
+            </div>
+            <p className="text-xs text-stone-500 mb-6">Haz clic en cualquier mesa (10 personas) para añadir o ver sus invitados.</p>
+
+            <div className="bg-[#FAF7F2] border-2 border-[#D4AF37]/40 rounded-2xl p-4 relative">
+              <div className="w-48 mx-auto bg-gradient-to-r from-[#5C1D24] to-[#8B3A3A] text-white text-center py-2 px-4 rounded-xl shadow-md border border-[#D4AF37] mb-4">
+                <p className="text-[10px] uppercase tracking-widest text-[#F3ECE1]">Mesa de los Novios</p>
+                <p className="font-serif font-bold text-sm">Leo & Maria</p>
+              </div>
+
+              <div className="w-40 h-20 mx-auto border-2 border-dashed border-[#8B3A3A]/30 bg-white/80 rounded-xl flex flex-col items-center justify-center mb-6 shadow-inner">
+                <Sparkles className="w-4 h-4 text-[#D4AF37] mb-1" />
+                <span className="font-serif text-xs font-bold text-stone-500 uppercase tracking-wider">Pista de Baile</span>
+              </div>
+
+              {mesasBoda.length === 0 ? (
+                <div className="text-center py-6">
+                  <p className="text-xs text-stone-400 italic">Aún no hay mesas agregadas. Presiona "+ Añadir Mesa".</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-4 pt-2">
+                  {mesasBoda.map((mesa) => {
+                    const ocupados = mesa.invitados?.length || 0;
+                    const llena = ocupados >= 10;
+                    return (
+                      <motion.button
+                        key={mesa.id}
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                        onClick={() => setMesaSeleccionadaId(mesa.id)}
+                        className="flex flex-col items-center group"
+                      >
+                        <div className={`w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-md border-2 transition-all relative ${
+                          llena 
+                            ? 'bg-[#5C1D24] text-white border-[#D4AF37]' 
+                            : 'bg-white text-[#5C1D24] border-[#8B3A3A]/40 group-hover:border-[#5C1D24]'
+                        }`}>
+                          <span className="font-serif font-bold text-xs">Mesa {mesa.numero}</span>
+                          <span className={`text-[10px] mt-0.5 flex items-center gap-0.5 font-semibold ${llena ? 'text-[#D4AF37]' : 'text-stone-400'}`}>
+                            <Users className="w-3 h-3" /> {ocupados}/10
+                          </span>
+                        </div>
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SUGERENCIAS Y PRESUPUESTO */}
+          <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-xl p-6 border border-[#8B3A3A]/20">
+            <h2 className="text-2xl font-extrabold text-[#5C1D24] mb-1 font-serif flex items-center gap-2">
+              <Flower2 className="w-6 h-6 text-[#8B3A3A]" /> Sugerencias y Presupuestos
+            </h2>
+            <p className="text-xs text-stone-500 mb-5">Anoten ideas como flores rojas, música o detalles y su costo estimado.</p>
+
+            <div className="bg-[#FAF7F2] p-4 rounded-2xl border border-stone-200 space-y-3 mb-6">
+              <div>
+                <label className="block text-[11px] font-bold text-stone-600 mb-1">Categoría</label>
+                <select 
+                  value={nuevaIdeaCategoria} 
+                  onChange={(e) => setNuevaIdeaCategoria(e.target.value)}
+                  className="w-full bg-white border border-stone-200 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700 outline-none focus:border-[#8B3A3A]"
+                >
+                  <option value="Flores y Decoración">🌹 Flores y Decoración</option>
+                  <option value="Música y Ambiente">🎶 Música y Ambiente</option>
+                  <option value="Salón y Banquete">🍽️ Salón y Banquete</option>
+                  <option value="Vestuario y Anillos">💍 Vestuario y Anillos</option>
+                  <option value="Foto y Video">📸 Foto y Video</option>
+                  <option value="Otros Detalles">✨ Otros Detalles</option>
+                </select>
+              </div>
+
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  value={nuevaIdeaTexto} 
+                  onChange={(e) => setNuevaIdeaTexto(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && agregarIdeaBoda()}
+                  placeholder="Ej. Arreglos de flores rojas..." 
+                  className="flex-1 bg-white border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-700 outline-none focus:border-[#8B3A3A]"
+                />
+                <div className="relative w-28">
+                  <DollarSign className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input 
+                    type="number" 
+                    value={nuevaIdeaCosto} 
+                    onChange={(e) => setNuevaIdeaCosto(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && agregarIdeaBoda()}
+                    placeholder="Costo" 
+                    className="w-full bg-white border border-stone-200 rounded-xl pl-7 pr-2 py-2 text-xs text-stone-700 outline-none focus:border-[#8B3A3A]"
+                  />
+                </div>
+              </div>
+
+              <button 
+                onClick={agregarIdeaBoda}
+                disabled={!nuevaIdeaTexto.trim()}
+                className="w-full bg-[#8B3A3A] hover:bg-[#5C1D24] text-white py-2.5 rounded-xl font-bold text-xs shadow transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" /> Añadir Sugerencia
+              </button>
+            </div>
+
+            {ideasBoda.length === 0 ? (
+              <p className="text-xs text-stone-400 italic text-center py-3">Aún no hay sugerencias registradas.</p>
+            ) : (
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {ideasBoda.map((idea) => (
+                  <div key={idea.id} className="bg-[#FAF7F2] p-3 rounded-xl border border-stone-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#8B3A3A] block">
+                        {idea.categoria}
+                      </span>
+                      <p className="text-xs font-semibold text-stone-800 truncate">{idea.descripcion}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="bg-white text-[#5C1D24] font-bold text-xs px-2.5 py-1 rounded-lg border border-[#D4AF37]/40">
+                        ${Number(idea.costo || 0).toLocaleString('es-MX')}
+                      </span>
+                      <button onClick={() => eliminarIdeaBoda(idea.id)} className="text-stone-400 hover:text-rose-600 p-1">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PANTALLA PRINCIPAL
+  // =========================================================================
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#FAF7F2] via-[#F3ECE1] to-[#EAE0D0] flex flex-col items-center py-10 px-4 sm:px-6 font-sans text-stone-800 overflow-x-hidden relative">
       
@@ -306,6 +730,30 @@ const App = () => {
             <div className="text-2xl sm:text-3xl text-[#5C1D24] font-black font-serif">
               {timeTogether.years} años, {timeTogether.months} meses <br/> <span className="text-[#8B3A3A]">& {timeTogether.days} días</span>
             </div>
+          </div>
+        </FadeInSection>
+
+        {/* NUEVA SECCIÓN ROMÁNTICA: PLANES DE BODA */}
+        <FadeInSection>
+          <div className="bg-gradient-to-br from-[#5C1D24] via-[#7A2E36] to-[#8B3A3A] rounded-3xl shadow-2xl p-8 text-center text-white border-2 border-[#D4AF37]/60 relative overflow-hidden">
+            <div className="absolute -top-6 -right-6 opacity-10">
+              <Heart className="w-32 h-32 text-white" fill="currentColor" />
+            </div>
+            <Crown className="w-9 h-9 text-[#D4AF37] mx-auto mb-3 animate-pulse" />
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#F3ECE1] font-bold">Nuestro Siguiente Capítulo</span>
+            <h2 className="text-3xl font-extrabold font-serif mt-1 mb-3 text-white">¡Nos Vamos a Casar!</h2>
+            <p className="text-sm text-[#FAF7F2]/90 font-serif italic mb-6 leading-relaxed">
+              "De aquel 7 de enero hasta el altar... planeemos juntos cada mesa, cada flor y cada detalle de nuestra boda."
+            </p>
+            <button 
+              onClick={() => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                setVistaActual('boda');
+              }}
+              className="w-full bg-gradient-to-r from-[#D4AF37] to-[#E5C158] text-[#5C1D24] py-4 px-6 rounded-2xl font-black text-base tracking-wide shadow-lg hover:shadow-xl active:scale-95 transition-all flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-5 h-5" /> Organizar Nuestra Boda
+            </button>
           </div>
         </FadeInSection>
 
